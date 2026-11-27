@@ -27,7 +27,7 @@ ApplyPilot separates discovery, PDF generation, and browser submission into an i
 
 - **Isolates** each tenant at the database, object storage, credential vault, and browser-session layers.
 - **Scores** incoming postings against each user's uploaded base CV, skills, and language/certification hard gates.
-- **Generates** role-specific CV and cover letter PDFs cleanly via Playwright HTML-to-PDF rendering.
+- **Generates** role-specific CV and cover letter PDFs cleanly via pure-Python ReportLab rendering.
 - **Executes** form submissions in ephemeral per-run browser contexts with human-paced typing, curved mouse paths, incremental scrolling, and `Needs Input` pause-and-resume for unmapped mandatory (`*`) portal questions.
 
 **Supported today:** Multi-tenant Workday (`*.myworkdayjobs.com`), LinkedIn Easy Apply, and direct career portals, with PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`), AES-256-GCM credential storage, Stripe Checkout + webhooks, and a 5-view Next.js dashboard.
@@ -232,18 +232,20 @@ Error contract: `401` on invalid/expired JWT, `402` (`PAYWALL_BASE_CV_LIMIT`, `P
 | Decision | Chosen | Cost |
 | :-- | :-- | :-- |
 | Dual-mode DB & queue (`SQLite` + threads in dev, `Postgres + RLS` + `Celery/Redis` in prod) | Zero-setup local runs and tests without Docker, full RLS + distributed workers in Docker | Local dev does not exercise Postgres RLS policies unless run against Postgres |
-| HTML-to-PDF via Playwright (`Arial`, `1.5` line spacing, justified layout) | Consistent typography and page-count checks across OSes | Requires Chromium/Edge binary in worker/API container |
-| Split frontend (`apps/web` on Vercel) + long-running worker API (`apps/api` on container host) | Avoids Vercel serverless timeout/size limits for headless browsers | Two deployment targets with CORS and `NEXT_PUBLIC_API_URL` |
+| Serverless PDF generation (`reportlab`) vs. headless Chromium | Fast stateless PDF synthesis inside Vercel containers and API handlers without launching Chromium | Uses programmatic ReportLab layout instead of CSS print stylesheets |
+| Single-project Vercel Services (`vercel.json` + `Dockerfile.vercel`) | Serves `apps/web` and `apps/api` under one origin (`/api/*` -> backend container) with zero CORS issues | Vercel Services is in Beta on all plans; stateless containers require external Postgres, S3/R2, and optional remote CDP / Celery workers |
 
 ## 10. Repository layout
 
 ```text
 .
+├── vercel.json                               # Single-project Vercel Services (Beta) routing /api/* and /*
 ├── docker-compose.yml                        # Postgres, Redis, MinIO S3, FastAPI API, standard + priority Celery workers
 ├── apps/
 │   ├── api/
 │   │   ├── Dockerfile                        # Python 3.12 + Chromium Playwright worker/API image
-│   │   ├── requirements.txt                  # FastAPI, SQLAlchemy, PyJWT, Argon2, Cryptography, Stripe, Celery, Playwright
+│   │   ├── Dockerfile.vercel                 # Vercel container entrypoint (exposes port 80 / $PORT + Chromium)
+│   │   ├── requirements.txt                  # FastAPI, SQLAlchemy, ReportLab, PyJWT, Argon2, Cryptography, Stripe, Celery, Playwright
 │   │   ├── .env.example                      # Environment template
 │   │   ├── app/
 │   │   │   ├── main.py                       # FastAPI app, lifespan schema init, CORS, /api/health
@@ -255,6 +257,7 @@ Error contract: `401` on invalid/expired JWT, `402` (`PAYWALL_BASE_CV_LIMIT`, `P
 │   │   │   └── workers/                      # human_playwright, ats_runner, celery_app, dispatcher
 │   │   └── tests/                            # test_api_flows.py, test_metering_and_security.py (6 passing integration tests)
 │   └── web/
+│       ├── next.config.mjs                   # Dev-only /api rewrite to 127.0.0.1:8000 (same-origin on Vercel)
 │       ├── package.json                      # Next.js 15, React 19, Tailwind CSS, Lucide icons
 │       └── src/
 │           ├── app/                          # layout.tsx, globals.css, page.tsx (Auth + 5-view shell)
@@ -295,16 +298,21 @@ docker compose up --build
 | `JWT_SECRET` · `VAULT_MASTER_KEY` | JWT signing key and 32-byte master key for AES-256-GCM credential encryption |
 | `STORAGE_BACKEND` · `S3_ENDPOINT_URL` · `S3_BUCKET` | `local` in dev or `s3` (AWS S3 / Cloudflare R2 / MinIO) in production |
 | `STRIPE_SECRET_KEY` · `STRIPE_WEBHOOK_SECRET` | Stripe API secret and webhook signing secret (plus `STRIPE_PRICE_*` IDs) |
-| `FRONTEND_URL` · `NEXT_PUBLIC_API_URL` | Cross-origin frontend URL (API CORS) and backend base URL (Next.js client) |
-| `MAX_TIER_PROXY_URL` | Optional residential proxy URL injected only for `max` tier runs |
+| `FRONTEND_URL` · `NEXT_PUBLIC_API_URL` | Stripe redirect/CORS origin and optional API override (defaults to same-origin `""` on Vercel) |
+| `MAX_TIER_PROXY_URL` · `BROWSER_WS_ENDPOINT` | Optional Max-tier residential proxy URL and remote CDP Chromium endpoint |
 
 ## 12. Deployment topology
 
-| Surface | Code | Host | Notes |
+Deploy the entire repository in a **single Vercel project** using **Vercel Services** (**Beta** on all plans):
+
+| Service / Layer | Code / Config | Host | Notes |
 | :-- | :-- | :-- | :-- |
-| **Dashboard UI** | `apps/web` (Next.js 15) | **Vercel** | Set Vercel **Root Directory** to `apps/web` and env var `NEXT_PUBLIC_API_URL` to your hosted FastAPI URL |
-| **FastAPI + Celery Workers** | `apps/api` (`Dockerfile`) | **Railway / Render / Fly.io** | Runs Playwright headless Chromium, Celery workers (`standard` + `max_priority`), and Stripe webhooks (too heavy/long-running for Vercel serverless) |
-| **Database, Queue & Storage** | `rls_postgres.sql` + S3/R2 | **Neon / Supabase Postgres + Upstash Redis + Cloudflare R2** | Apply `apps/api/app/db/rls_postgres.sql` on Postgres so RLS enforces `app.current_tenant_id` |
+| **Frontend UI** (`frontend`) | `apps/web` (Next.js 15) | **Vercel** | Configured in root [`vercel.json`](vercel.json); routes `/(.*)` and calls same-origin `/api/*` |
+| **Backend API** (`backend`) | `apps/api` ([`Dockerfile.vercel`](apps/api/Dockerfile.vercel)) | **Vercel Container** | Exposes `${PORT:-80}`, runs FastAPI + `reportlab` PDF tailoring + Stripe webhooks + Playwright |
+| **Database & Storage** | `rls_postgres.sql` + S3/R2 | **Vercel Marketplace Postgres + Cloudflare R2 / AWS S3** | Required for persistent multi-instance state (`DATABASE_URL`, `STORAGE_BACKEND=s3`); apply `apps/api/app/db/rls_postgres.sql` |
+| **Async Workers (Optional)** | `apps/api/app/workers/` | **Upstash Redis + Railway/Fly Celery Worker** or `BROWSER_WS_ENDPOINT` | Set `USE_LOCAL_WORKER=false` + `REDIS_URL` for durable background Auto-Apply queues |
+
+> **Vercel environment variables:** Leave Vercel **Root Directory** at `.` (repo root) so `vercel.json` builds both services, and set `DATABASE_URL`, `JWT_SECRET`, `VAULT_MASTER_KEY`, `STORAGE_BACKEND=s3`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `FRONTEND_URL`, and `STRIPE_*`.
 
 ## 13. Status and known limits
 

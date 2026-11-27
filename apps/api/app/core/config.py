@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -49,11 +50,14 @@ TOPUP_PACK = {
 }
 
 
+_IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_env: str = "development"
-    database_url: str = "sqlite:///./applypilot_local.db"
+    app_env: str = "production" if _IS_VERCEL else "development"
+    database_url: str = "sqlite:////tmp/applypilot_local.db" if _IS_VERCEL else "sqlite:///./applypilot_local.db"
     redis_url: str = "redis://localhost:6379/0"
     use_local_worker: bool = True
 
@@ -63,7 +67,7 @@ class Settings(BaseSettings):
     vault_master_key: str = "dev-32-byte-aes256-master-key-01"
 
     storage_backend: str = "local"
-    local_storage_dir: str = str(Path(__file__).resolve().parents[2] / "object_storage")
+    local_storage_dir: str = "/tmp/object_storage" if _IS_VERCEL else str(Path(__file__).resolve().parents[2] / "object_storage")
     s3_endpoint_url: str = ""
     s3_bucket: str = "applypilot-artifacts"
     s3_access_key: str = ""
@@ -77,6 +81,7 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:3000"
 
     max_tier_proxy_url: str = ""
+    browser_ws_endpoint: str = ""
 
 
 @lru_cache

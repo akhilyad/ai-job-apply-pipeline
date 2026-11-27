@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import html
+import io
 import re
 from pathlib import Path
 from pypdf import PdfReader
-from playwright.sync_api import sync_playwright
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_JUSTIFY, TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 from app.models.models import CandidateProfile, ScrapedJob
 
 GENDER_TAG_RE = re.compile(r"\s*\((?:m/w/d|m/f/d|f/m/d|all\s+genders)\)", re.I)
@@ -26,124 +32,119 @@ def unslop_clean(text: str) -> str:
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
-def _render_pdf_bytes(html_str: str) -> tuple[bytes, int]:
-    tmp_out = Path.cwd() / ".tmp_render.pdf"
-    with sync_playwright() as p:
-        browser = None
-        for channel in ("msedge", "chrome"):
-            try:
-                browser = p.chromium.launch(channel=channel, headless=True)
-                break
-            except Exception:
-                continue
-        if browser is None:
-            browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.set_content(html_str, wait_until="load")
-        pdf_bytes = page.pdf(format="A4", print_background=True)
-        browser.close()
-    tmp_out.write_bytes(pdf_bytes)
-    try:
-        pages = len(PdfReader(str(tmp_out)).pages)
-    finally:
-        tmp_out.unlink(missing_ok=True)
-    return pdf_bytes, pages
+def _render_reportlab_cv(profile: CandidateProfile, job: ScrapedJob, matched_keywords: list[str], margin_mm: float = 14) -> tuple[bytes, int]:
+    """Render ATS-safe PDF directly in Python (zero browser overhead on Vercel/containers)."""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=margin_mm * mm,
+        bottomMargin=margin_mm * mm,
+    )
+    navy = colors.HexColor("#0B2545")
+    dark = colors.HexColor("#111111")
+    muted = colors.HexColor("#444444")
 
+    s_name = ParagraphStyle("Name", fontName="Helvetica-Bold", fontSize=16, leading=19, textColor=navy, alignment=TA_LEFT)
+    s_title = ParagraphStyle("TitleStrip", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=navy, alignment=TA_LEFT, spaceAfter=2)
+    s_contact = ParagraphStyle("Contact", fontName="Helvetica", fontSize=9, leading=13, textColor=dark, alignment=TA_LEFT, spaceAfter=6)
+    s_h2 = ParagraphStyle("H2", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=navy, alignment=TA_LEFT, spaceBefore=8, spaceAfter=3)
+    s_body = ParagraphStyle("Body", fontName="Helvetica", fontSize=9, leading=13.5, textColor=dark, alignment=TA_JUSTIFY, spaceAfter=3)
+    s_role = ParagraphStyle("Role", fontName="Helvetica-Bold", fontSize=9.5, leading=13, textColor=dark, alignment=TA_LEFT, spaceBefore=5, spaceAfter=2)
+    s_bullet = ParagraphStyle("Bullet", fontName="Helvetica", fontSize=9, leading=13.5, textColor=dark, alignment=TA_JUSTIFY, leftIndent=10, firstLineIndent=-8, spaceAfter=2)
+    s_scope = ParagraphStyle("Scope", fontName="Helvetica-Oblique", fontSize=8.5, leading=12, textColor=muted, alignment=TA_LEFT, spaceAfter=2)
 
-def build_tailored_cv_html(profile: CandidateProfile, job: ScrapedJob, matched_keywords: list[str], margin_mm: int = 14) -> str:
     full_name = unslop_clean(f"{profile.first_name} {profile.last_name}").strip() or "Candidate"
     role_title = unslop_clean(job.title)
     skills = [unslop_clean(s) for s in (profile.skills or []) if s]
     kw_line = ", ".join(matched_keywords[:6]) if matched_keywords else ", ".join(skills[:6]) or "core technical competencies"
-
     summary = unslop_clean(
         f"{role_title} candidate based in {profile.city or 'Germany'} with verified experience across {kw_line}. "
         f"Focused on delivering measurable engineering and operational outcomes aligned with {job.company}."
     )
+    contact_parts = [p for p in (profile.phone_number, profile.email, profile.linkedin_url, f"{profile.city}, {profile.country}".strip(", ")) if p]
 
-    exp_blocks = []
+    story = [
+        Paragraph(html.escape(full_name), s_name),
+        Paragraph(html.escape(role_title), s_title),
+        Paragraph(html.escape(" | ".join(contact_parts)), s_contact),
+        Paragraph("Professional Summary", s_h2),
+        Paragraph(html.escape(summary), s_body),
+        Paragraph("TECHNICAL SKILLS", s_h2),
+        Paragraph(html.escape(", ".join(skills) or kw_line), s_body),
+        Paragraph("Professional Experience", s_h2),
+    ]
+
     for exp in (profile.experience_entries or []):
         role = unslop_clean(exp.get("job_title", ""))
         company = unslop_clean(exp.get("company", ""))
-        location = unslop_clean(exp.get("location", ""))
+        loc = unslop_clean(exp.get("location", ""))
         dates = unslop_clean(f"{exp.get('from_date', '')} - {exp.get('to_date', '')}".strip(" -"))
+        header = f"{role} | {company}{f', {loc}' if loc else ''}{f' ({dates})' if dates else ''}"
+        story.append(Paragraph(html.escape(header), s_role))
+        if exp.get("scope"):
+            story.append(Paragraph(html.escape(unslop_clean(exp["scope"])), s_scope))
         bullets = [unslop_clean(b) for b in (exp.get("bullets") or []) if b]
         if not bullets and exp.get("description"):
             bullets = [unslop_clean(line.lstrip("-• ")) for line in exp["description"].splitlines() if line.strip()]
-        bullets_html = "".join(f"<li>{html.escape(b)}</li>" for b in bullets)
-        exp_blocks.append(
-            f"<div class='role-block'>"
-            f"<div class='role-line'><strong>{html.escape(role)}</strong> | {html.escape(company)}"
-            f"{f', {html.escape(location)}' if location else ''}"
-            f"<span class='dates'>{html.escape(dates)}</span></div>"
-            f"<ul>{bullets_html}</ul>"
-            f"</div>"
-        )
+        for b in bullets:
+            story.append(Paragraph(f"• {html.escape(b)}", s_bullet))
 
-    edu_lines = []
+    if not profile.experience_entries:
+        story.append(Paragraph("Experience configured in candidate profile.", s_body))
+
+    story.append(Paragraph("Education", s_h2))
     for e in (profile.education_entries or []):
-        deg = html.escape(unslop_clean(e.get("degree", "")))
-        inst = html.escape(unslop_clean(e.get("institution", "")))
-        loc = html.escape(unslop_clean(e.get("location", "")))
-        edu_lines.append(f"<div>{deg} | {inst}{f', {loc}' if loc else ''}</div>")
-    edu_blocks = "".join(edu_lines)
-    lang_str = ", ".join(
-        f"{l.get('language', '')} ({l.get('proficiency', '')})" for l in (profile.languages or [])
-    ) or "English"
-    contact_parts = [p for p in (profile.phone_number, profile.email, profile.linkedin_url, f"{profile.city}, {profile.country}".strip(", ")) if p]
+        deg = unslop_clean(e.get("degree", ""))
+        inst = unslop_clean(e.get("institution", ""))
+        loc = unslop_clean(e.get("location", ""))
+        story.append(Paragraph(html.escape(f"{deg} | {inst}{f', {loc}' if loc else ''}"), s_body))
+    if not profile.education_entries:
+        story.append(Paragraph("Configured in candidate profile.", s_body))
 
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><style>
-@page {{ size: A4; margin: {margin_mm}mm 15mm; }}
-body {{ font-family: Arial, sans-serif; font-size: 9pt; line-height: 1.5; color: #111; margin: 0; text-align: justify; }}
-.name {{ font-size: 16pt; font-weight: bold; color: #0b2545; text-align: left; }}
-.title-strip {{ font-size: 11pt; font-weight: bold; color: #0b2545; text-align: left; margin-top: 2px; }}
-.contact {{ font-size: 9pt; text-align: left; margin-top: 4px; }}
-h2 {{ font-size: 11pt; font-weight: bold; color: #0b2545; margin: 10px 0 4px 0; text-align: left; }}
-.role-block {{ margin-bottom: 10px; }}
-.role-line {{ font-size: 9.5pt; text-align: left; }}
-.dates {{ float: right; color: #333; font-size: 9pt; }}
-ul {{ margin: 4px 0; padding-left: 16px; }}
-li {{ margin-bottom: 3px; }}
-</style></head><body>
-<div class="name">{html.escape(full_name)}</div>
-<div class="title-strip">{html.escape(role_title)}</div>
-<div class="contact">{html.escape(' | '.join(contact_parts))}</div>
-<h2>Professional Summary</h2><div>{html.escape(summary)}</div>
-<h2>TECHNICAL SKILLS</h2><div>{html.escape(', '.join(skills) or kw_line)}</div>
-<h2>Professional Experience</h2>{''.join(exp_blocks) or '<div>Experience configured in candidate profile.</div>'}
-<h2>Education</h2>{edu_blocks or '<div>Configured in candidate profile.</div>'}
-<h2>Languages &amp; Availability</h2><div>{html.escape(lang_str)}. Notice period: {html.escape(profile.notice_period)}.</div>
-</body></html>"""
+    lang_str = ", ".join(f"{l.get('language', '')} ({l.get('proficiency', '')})" for l in (profile.languages or [])) or "English"
+    story.append(Paragraph("Languages & Availability", s_h2))
+    story.append(Paragraph(html.escape(f"{lang_str}. Notice period: {profile.notice_period}."), s_body))
+
+    doc.build(story)
+    pdf_bytes = buf.getvalue()
+    pages = len(PdfReader(io.BytesIO(pdf_bytes)).pages)
+    return pdf_bytes, pages
 
 
-def build_cover_letter_html(profile: CandidateProfile, job: ScrapedJob, matched_keywords: list[str]) -> str:
+def _render_reportlab_cover_letter(profile: CandidateProfile, job: ScrapedJob, matched_keywords: list[str]) -> bytes:
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
+    navy = colors.HexColor("#0B2545")
+    dark = colors.HexColor("#111111")
+    s_head = ParagraphStyle("CLHead", fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=navy, spaceAfter=3)
+    s_meta = ParagraphStyle("CLMeta", fontName="Helvetica", fontSize=9, leading=12, textColor=colors.HexColor("#444444"), spaceAfter=14)
+    s_p = ParagraphStyle("CLP", fontName="Helvetica", fontSize=10, leading=15, textColor=dark, alignment=TA_JUSTIFY, spaceAfter=10)
+
     full_name = unslop_clean(f"{profile.first_name} {profile.last_name}").strip() or "Candidate"
     role_title = unslop_clean(job.title)
     kw = ", ".join(matched_keywords[:5]) if matched_keywords else "the core technical requirements"
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><style>
-@page {{ size: A4; margin: 18mm 18mm; }}
-body {{ font-family: Arial, sans-serif; font-size: 10pt; line-height: 1.5; color: #111; text-align: justify; }}
-.header {{ font-size: 13pt; font-weight: bold; color: #0b2545; text-align: left; }}
-.meta {{ font-size: 9pt; color: #444; margin-bottom: 18px; text-align: left; }}
-p {{ margin-bottom: 12px; }}
-</style></head><body>
-<div class="header">{html.escape(full_name)}</div>
-<div class="meta">{html.escape(profile.email)} | {html.escape(profile.phone_number)} | {html.escape(profile.city)}</div>
-<p>Dear Hiring Team at {html.escape(job.company)},</p>
-<p>I am applying for the {html.escape(role_title)} position ({html.escape(job.external_job_id)}) in {html.escape(job.location or profile.city)}. My background directly aligns with your requirements in {html.escape(kw)}.</p>
-<p>Across my prior engineering and delivery roles, I consistently met technical compliance standards, executed structured acceptance and commissioning plans, and delivered measurable reliability and schedule improvements.</p>
-<p>I am available {html.escape(profile.notice_period.lower())} and welcome the opportunity to discuss how my background supports {html.escape(job.company)}.</p>
-<p>Sincerely,<br/>{html.escape(full_name)}</p>
-</body></html>"""
+    story = [
+        Paragraph(html.escape(full_name), s_head),
+        Paragraph(html.escape(f"{profile.email} | {profile.phone_number} | {profile.city}"), s_meta),
+        Paragraph(html.escape(f"Dear Hiring Team at {job.company},"), s_p),
+        Paragraph(html.escape(f"I am applying for the {role_title} position ({job.external_job_id}) in {job.location or profile.city}. My background aligns with your requirements in {kw}."), s_p),
+        Paragraph("Across my prior engineering and delivery roles, I met technical compliance standards, executed structured acceptance and commissioning plans, and delivered measurable reliability and schedule improvements.", s_p),
+        Paragraph(html.escape(f"I am available {profile.notice_period.lower()} and welcome the opportunity to discuss how my background supports {job.company}."), s_p),
+        Spacer(1, 6),
+        Paragraph(html.escape(f"Sincerely,\n{full_name}").replace("\n", "<br/>"), s_p),
+    ]
+    doc.build(story)
+    return buf.getvalue()
 
 
 def generate_tailored_documents(profile: CandidateProfile, job: ScrapedJob, matched_keywords: list[str]) -> tuple[bytes, int, bytes, str]:
     """Generate tailored CV PDF (targeting 2 pages when experience fits) + Cover Letter PDF."""
-    cv_bytes, pages = _render_pdf_bytes(build_tailored_cv_html(profile, job, matched_keywords, margin_mm=14))
+    cv_bytes, pages = _render_reportlab_cv(profile, job, matched_keywords, margin_mm=14)
     if pages == 1 and len(profile.experience_entries or []) >= 2:
-        cv_bytes, pages = _render_pdf_bytes(build_tailored_cv_html(profile, job, matched_keywords, margin_mm=18))
-    cl_bytes, _ = _render_pdf_bytes(build_cover_letter_html(profile, job, matched_keywords))
+        cv_bytes, pages = _render_reportlab_cv(profile, job, matched_keywords, margin_mm=22)
+    cl_bytes = _render_reportlab_cover_letter(profile, job, matched_keywords)
     summary = f"Tailored for {unslop_clean(job.title)} at {job.company} emphasizing {', '.join(matched_keywords[:5]) or 'profile skills'}."
     return cv_bytes, pages, cl_bytes, summary

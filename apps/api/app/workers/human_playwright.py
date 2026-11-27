@@ -30,30 +30,44 @@ def isolated_human_context(
     cookies_json: str | None = None,
     proxy_url: str | None = None,
     headless: bool = True,
+    browser_ws_endpoint: str | None = None,
 ):
     """Spin up an isolated ephemeral context per tenant run so cookies/sessions never leak."""
     with tempfile.TemporaryDirectory(prefix="ap_run_") as tmp_dir, sync_playwright() as p:
-        kwargs = {
-            "user_data_dir": str(Path(tmp_dir) / "profile"),
-            "headless": headless,
-            "viewport": {"width": random.randint(1280, 1440), "height": random.randint(860, 960)},
-            "locale": "en-US",
-            "timezone_id": "Europe/Berlin",
-            "user_agent": DEFAULT_USER_AGENT,
-            "args": ["--disable-blink-features=AutomationControlled", "--no-default-browser-check"],
-        }
-        if proxy_url:
-            kwargs["proxy"] = {"server": proxy_url}
-
+        remote_browser = None
         ctx: BrowserContext | None = None
-        for channel in ("msedge", "chrome"):
-            try:
-                ctx = p.chromium.launch_persistent_context(channel=channel, **kwargs)
-                break
-            except Exception:
-                continue
-        if ctx is None:
-            ctx = p.chromium.launch_persistent_context(**kwargs)
+        if browser_ws_endpoint:
+            remote_browser = p.chromium.connect_over_cdp(browser_ws_endpoint)
+            ctx_kwargs: dict = {
+                "viewport": {"width": random.randint(1280, 1440), "height": random.randint(860, 960)},
+                "locale": "en-US",
+                "timezone_id": "Europe/Berlin",
+                "user_agent": DEFAULT_USER_AGENT,
+            }
+            if proxy_url:
+                ctx_kwargs["proxy"] = {"server": proxy_url}
+            ctx = remote_browser.new_context(**ctx_kwargs)
+        else:
+            kwargs = {
+                "user_data_dir": str(Path(tmp_dir) / "profile"),
+                "headless": headless,
+                "viewport": {"width": random.randint(1280, 1440), "height": random.randint(860, 960)},
+                "locale": "en-US",
+                "timezone_id": "Europe/Berlin",
+                "user_agent": DEFAULT_USER_AGENT,
+                "args": ["--disable-blink-features=AutomationControlled", "--no-default-browser-check"],
+            }
+            if proxy_url:
+                kwargs["proxy"] = {"server": proxy_url}
+
+            for channel in ("msedge", "chrome"):
+                try:
+                    ctx = p.chromium.launch_persistent_context(channel=channel, **kwargs)
+                    break
+                except Exception:
+                    continue
+            if ctx is None:
+                ctx = p.chromium.launch_persistent_context(**kwargs)
 
         ctx.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
         if cookies_json:
@@ -66,7 +80,11 @@ def isolated_human_context(
         try:
             yield ctx
         finally:
-            ctx.close()
+            try:
+                ctx.close()
+            finally:
+                if remote_browser is not None:
+                    remote_browser.close()
 
 
 def human_pause(page: Page, min_s: float = 1.5, max_s: float = 4.5) -> None:

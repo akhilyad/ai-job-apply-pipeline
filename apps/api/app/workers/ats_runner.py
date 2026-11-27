@@ -109,7 +109,10 @@ def execute_application_run(application_id: str, tenant_id: str) -> None:
         )
 
         with tempfile.TemporaryDirectory(prefix="ap_docs_") as doc_dir, isolated_human_context(
-            cookies_json=cookies_json, proxy_url=proxy_url, headless=True
+            cookies_json=cookies_json,
+            proxy_url=proxy_url,
+            headless=True,
+            browser_ws_endpoint=settings.browser_ws_endpoint or None,
         ) as ctx:
             cv_file = Path(doc_dir) / f"CV_{job.external_job_id}.pdf"
             cv_file.write_bytes(cv_bytes)
