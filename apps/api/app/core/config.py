@@ -53,11 +53,18 @@ TOPUP_PACK = {
 _IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 
 
+def _default_database_url() -> str:
+    env_url = os.environ.get("POSTGRES_URL") or os.environ.get("POSTGRES_PRISMA_URL") or ""
+    if env_url:
+        return env_url
+    return "sqlite:////tmp/applypilot_local.db" if _IS_VERCEL else "sqlite:///./applypilot_local.db"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_env: str = "production" if _IS_VERCEL else "development"
-    database_url: str = "sqlite:////tmp/applypilot_local.db" if _IS_VERCEL else "sqlite:///./applypilot_local.db"
+    database_url: str = _default_database_url()
     redis_url: str = "redis://localhost:6379/0"
     use_local_worker: bool = True
 
