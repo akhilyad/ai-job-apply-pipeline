@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite3
+.pytest_cache/
+.env
+object_storage/
+test_object_storage/
+
+# Next.js / Node
+node_modules/
+.next/
+out/
+.env*.local
+npm-debug.log*
+
+# Playwright / Browser Profiles
+browser_profiles/
+*.png
