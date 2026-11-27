@@ -1,0 +1,10 @@
+.git
+.github
+apps/web
+*.db
+*.sqlite3
+__pycache__
+.pytest_cache
+object_storage
+test_object_storage
+.env
