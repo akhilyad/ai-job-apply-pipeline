@@ -22,3 +22,6 @@ browser_profiles/
 
 .vercel
 .env*
+
+.vercel
+.env*

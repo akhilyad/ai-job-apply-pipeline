@@ -1,8 +1,8 @@
-<h1 align="center">ApplyPilot</h1>
+<h1 align="center">ONYX</h1>
 
 <p align="center">
   <b>Every application tailored, verified against your profile, and isolated per tenant.</b><br/>
-  ApplyPilot discovers roles across Workday, LinkedIn, and direct portals, scores them against your CV,<br/>
+  ONYX discovers roles across Workday, LinkedIn, and direct portals, scores them against your CV,<br/>
   renders role-specific PDFs, and runs human-paced Playwright submissions with pause-and-resume screening.
 </p>
 
@@ -23,7 +23,7 @@
 
 Applying across enterprise ATS portals breaks down into repetitive, error-prone work: re-entering identical contact and work-authorization forms, repairing resume parsers that scramble work history dates or bullet formatting, and manually tracking which CV version went to which Job ID.
 
-ApplyPilot separates discovery, PDF generation, and browser submission into an isolated multi-tenant pipeline:
+ONYX separates discovery, PDF generation, and browser submission into an isolated multi-tenant pipeline:
 
 - **Isolates** each tenant at the database, object storage, credential vault, and browser-session layers.
 - **Scores** incoming postings against each user's uploaded base CV, skills, and language/certification hard gates.
@@ -293,7 +293,7 @@ docker compose up --build
 
 | Variable | Purpose |
 | :-- | :-- |
-| `DATABASE_URL` | `sqlite:///./applypilot_local.db` locally or `postgresql+psycopg://...` in production |
+| `DATABASE_URL` | `sqlite:///./onyx_local.db` locally or `postgresql+psycopg://...` in production |
 | `REDIS_URL` · `USE_LOCAL_WORKER` | Redis broker for Celery (`USE_LOCAL_WORKER=false` in prod, `true` in local dev) |
 | `JWT_SECRET` · `VAULT_MASTER_KEY` | JWT signing key and 32-byte master key for AES-256-GCM credential encryption |
 | `STORAGE_BACKEND` · `S3_ENDPOINT_URL` · `S3_BUCKET` | `local` in dev or `s3` (AWS S3 / Cloudflare R2 / MinIO) in production |

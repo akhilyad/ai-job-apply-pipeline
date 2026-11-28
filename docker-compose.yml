@@ -2,9 +2,9 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: applypilot
-      POSTGRES_PASSWORD: applypilot_dev_password
-      POSTGRES_DB: applypilot
+      POSTGRES_USER: onyx
+      POSTGRES_PASSWORD: onyx_dev_password
+      POSTGRES_DB: onyx
     ports:
       - "5432:5432"
     volumes:
@@ -31,7 +31,7 @@ services:
     build: ./apps/api
     env_file: ./apps/api/.env.example
     environment:
-      DATABASE_URL: postgresql+psycopg://applypilot:applypilot_dev_password@postgres:5432/applypilot
+      DATABASE_URL: postgresql+psycopg://onyx:onyx_dev_password@postgres:5432/onyx
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT_URL: http://minio:9000
     ports:
@@ -46,7 +46,7 @@ services:
     command: celery -A app.workers.celery_app worker -Q standard -c 2 --loglevel=info
     env_file: ./apps/api/.env.example
     environment:
-      DATABASE_URL: postgresql+psycopg://applypilot:applypilot_dev_password@postgres:5432/applypilot
+      DATABASE_URL: postgresql+psycopg://onyx:onyx_dev_password@postgres:5432/onyx
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT_URL: http://minio:9000
     depends_on:
@@ -59,7 +59,7 @@ services:
     command: celery -A app.workers.celery_app worker -Q max_priority -c 4 --loglevel=info
     env_file: ./apps/api/.env.example
     environment:
-      DATABASE_URL: postgresql+psycopg://applypilot:applypilot_dev_password@postgres:5432/applypilot
+      DATABASE_URL: postgresql+psycopg://onyx:onyx_dev_password@postgres:5432/onyx
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT_URL: http://minio:9000
     depends_on:

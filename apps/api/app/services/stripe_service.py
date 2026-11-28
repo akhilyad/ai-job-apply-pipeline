@@ -49,7 +49,7 @@ def create_checkout_session(db: Session, user: User, product_key: str) -> dict:
             "price_data": {
                 "currency": "usd",
                 "unit_amount": (TOPUP_PACK["price_usd"] if product_key == "topup" else TIER_CONFIG[product_key]["price_monthly_usd"]) * 100,
-                "product_data": {"name": f"ApplyPilot {product_key.title()}"},
+                "product_data": {"name": f"ONYX {product_key.title()}"},
                 **({"recurring": {"interval": "month"}} if mode == "subscription" else {}),
             },
             "quantity": 1,

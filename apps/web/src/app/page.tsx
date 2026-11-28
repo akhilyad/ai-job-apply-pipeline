@@ -7,6 +7,7 @@ import { ApplicationTrackerView } from "@/components/ApplicationTrackerView";
 import { AutoApplyQueueView } from "@/components/AutoApplyQueueView";
 import { JobFeedView } from "@/components/JobFeedView";
 import { OnboardingProfileView } from "@/components/OnboardingProfileView";
+import { OnyxLogo } from "@/components/OnyxLogo";
 import { PaywallModal } from "@/components/PaywallModal";
 import { TailoringStudioView } from "@/components/TailoringStudioView";
 
@@ -106,8 +107,10 @@ export default function HomePage() {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-          <div className="text-xl font-bold text-slate-900">ApplyPilot</div>
-          <p className="mt-1 text-sm text-slate-600">Automated job matching, PDF tailoring, and isolated Workday/LinkedIn execution.</p>
+          <div className="mb-1">
+            <OnyxLogo size={32} subtitle="Autonomous Career Engine" />
+          </div>
+          <p className="mt-2 text-sm text-slate-600">Automated job matching, PDF tailoring, and isolated Workday/LinkedIn execution.</p>
           <div className="mt-6 flex gap-2 border-b border-slate-200 pb-2 text-sm font-semibold">
             <button type="button" onClick={() => { setAuthMode("signup"); setAuthErr(""); }} className={authMode === "signup" ? "text-blue-700" : "text-slate-400"}>Create account</button>
             <button type="button" onClick={() => { setAuthMode("login"); setAuthErr(""); }} className={authMode === "login" ? "text-blue-700" : "text-slate-400"}>Sign in</button>
@@ -140,7 +143,9 @@ export default function HomePage() {
     <div className="flex min-h-screen bg-[#F8FAFC]">
       <aside className="w-60 shrink-0 border-r border-slate-200 bg-white p-4 flex flex-col justify-between">
         <div className="space-y-6">
-          <div className="px-2 text-lg font-bold text-slate-900">ApplyPilot</div>
+          <div className="px-2">
+            <OnyxLogo size={26} />
+          </div>
           <nav className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;

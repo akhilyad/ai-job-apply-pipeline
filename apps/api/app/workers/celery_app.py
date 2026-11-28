@@ -6,7 +6,7 @@ from celery import Celery
 from app.core.config import get_settings
 
 settings = get_settings()
-celery_app = Celery("applypilot", broker=settings.redis_url, backend=settings.redis_url)
+celery_app = Celery("onyx", broker=settings.redis_url, backend=settings.redis_url)
 celery_app.conf.task_routes = {
     "app.workers.celery_app.run_auto_apply_task": {"queue": "standard"},
 }

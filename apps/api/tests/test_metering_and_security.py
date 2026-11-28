@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
-os.environ["DATABASE_URL"] = f"sqlite:///{(API_ROOT / 'test_applypilot.db').as_posix()}"
+os.environ["DATABASE_URL"] = f"sqlite:///{(API_ROOT / 'test_onyx.db').as_posix()}"
 os.environ["USE_LOCAL_WORKER"] = "true"
 os.environ["LOCAL_STORAGE_DIR"] = str(API_ROOT / "test_object_storage")
 

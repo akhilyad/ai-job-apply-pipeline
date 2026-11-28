@@ -1,4 +1,4 @@
-"""ApplyPilot Multi-Tenant SaaS FastAPI Application."""
+"""ONYX Multi-Tenant SaaS FastAPI Application."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ async def lifespan(_app: FastAPI):
 
 
 settings = get_settings()
-app = FastAPI(title="ApplyPilot SaaS API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="ONYX SaaS API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -49,4 +49,4 @@ app.include_router(billing.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "applypilot-api"}
+    return {"status": "ok", "service": "onyx-api"}

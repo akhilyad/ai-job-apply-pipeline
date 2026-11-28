@@ -63,7 +63,7 @@ def _default_database_url() -> str:
     )
     if env_url:
         return env_url
-    return "sqlite:////tmp/applypilot_local.db" if _IS_VERCEL else "sqlite:///./applypilot_local.db"
+    return "sqlite:////tmp/onyx_local.db" if _IS_VERCEL else "sqlite:///./onyx_local.db"
 
 
 def _default_storage_backend() -> str:
@@ -90,7 +90,7 @@ class Settings(BaseSettings):
     blob_read_write_token: str = ""
     local_storage_dir: str = "/tmp/object_storage" if _IS_VERCEL else str(Path(__file__).resolve().parents[2] / "object_storage")
     s3_endpoint_url: str = ""
-    s3_bucket: str = "applypilot-artifacts"
+    s3_bucket: str = "onyx-artifacts"
     s3_access_key: str = ""
     s3_secret_key: str = ""
 

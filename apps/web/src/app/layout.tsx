@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ApplyPilot — Multi-Tenant ATS Automation",
+  title: "ONYX — Multi-Tenant ATS Automation",
   description: "Automated job discovery, CV tailoring, and Workday/LinkedIn application pipelines.",
 };
 
