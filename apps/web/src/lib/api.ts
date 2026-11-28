@@ -8,6 +8,14 @@ export class PaywallError extends Error {
   }
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit = {},
@@ -27,7 +35,8 @@ export async function apiFetch<T = unknown>(
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(typeof errBody.detail === "string" ? errBody.detail : JSON.stringify(errBody.detail || res.statusText));
+    const msg = typeof errBody.detail === "string" ? errBody.detail : JSON.stringify(errBody.detail || res.statusText);
+    throw new ApiError(res.status, msg || `HTTP ${res.status}`);
   }
   const ct = res.headers.get("content-type") || "";
   if (ct.includes("application/json")) return res.json();

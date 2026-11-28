@@ -10,6 +10,7 @@ from pypdf import PdfReader
 from app.core.deps import CurrentUser, DbSession
 from app.core.security import encrypt_secret
 from app.models.models import BaseCV, CandidateProfile, PortalCredential, ScreeningQA
+from app.services.cv_parser import parse_cv_text
 from app.services.metering import enforce_base_cv_limit
 from app.services.storage import storage_service
 
@@ -269,9 +270,29 @@ async def upload_base_cv(
         extracted_text=extracted,
     )
     db.add(cv)
+
+    parsed_profile = parse_cv_text(extracted, safe_name)
+    profile = db.query(CandidateProfile).filter(CandidateProfile.tenant_id == user.tenant_id).first()
+    if profile is None:
+        profile = CandidateProfile(tenant_id=user.tenant_id, email=user.email)
+        db.add(profile)
+
+    for key, val in parsed_profile.items():
+        if not hasattr(profile, key) or not val:
+            continue
+        cur = getattr(profile, key)
+        if not cur:
+            setattr(profile, key, val)
+
     db.commit()
     db.refresh(cv)
-    return {"id": cv.id, "label": cv.label, "filename": cv.filename}
+    return {
+        "id": cv.id,
+        "label": cv.label,
+        "filename": cv.filename,
+        "extracted_chars": len(extracted.strip()),
+        "parsed_profile": parsed_profile,
+    }
 
 
 @router.post("/supporting-doc")

@@ -54,10 +54,22 @@ _IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 
 
 def _default_database_url() -> str:
-    env_url = os.environ.get("POSTGRES_URL") or os.environ.get("POSTGRES_PRISMA_URL") or ""
+    env_url = (
+        os.environ.get("DATABASE_URL_POOLED")
+        or os.environ.get("POSTGRES_URL")
+        or os.environ.get("PRISMA_DATABASE_URL")
+        or os.environ.get("POSTGRES_PRISMA_URL")
+        or ""
+    )
     if env_url:
         return env_url
     return "sqlite:////tmp/applypilot_local.db" if _IS_VERCEL else "sqlite:///./applypilot_local.db"
+
+
+def _default_storage_backend() -> str:
+    if os.environ.get("BLOB_READ_WRITE_TOKEN"):
+        return "vercel_blob"
+    return "local"
 
 
 class Settings(BaseSettings):
@@ -65,6 +77,7 @@ class Settings(BaseSettings):
 
     app_env: str = "production" if _IS_VERCEL else "development"
     database_url: str = _default_database_url()
+    database_url_pooled: str = ""
     redis_url: str = "redis://localhost:6379/0"
     use_local_worker: bool = True
 
@@ -73,7 +86,8 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 1440
     vault_master_key: str = "dev-32-byte-aes256-master-key-01"
 
-    storage_backend: str = "local"
+    storage_backend: str = _default_storage_backend()
+    blob_read_write_token: str = ""
     local_storage_dir: str = "/tmp/object_storage" if _IS_VERCEL else str(Path(__file__).resolve().parents[2] / "object_storage")
     s3_endpoint_url: str = ""
     s3_bucket: str = "applypilot-artifacts"

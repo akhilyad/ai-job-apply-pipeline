@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.database import Base, engine
 from app.routers import applications, auth, billing, jobs, profile, tailoring
@@ -12,7 +13,17 @@ from app.routers import applications, auth, billing, jobs, profile, tailoring
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as conn:
+            conn.execute(text("SELECT pg_advisory_lock(847291)"))
+            try:
+                Base.metadata.create_all(bind=conn)
+                conn.commit()
+            finally:
+                conn.execute(text("SELECT pg_advisory_unlock(847291)"))
+                conn.commit()
+    else:
+        Base.metadata.create_all(bind=engine)
     yield
 
 

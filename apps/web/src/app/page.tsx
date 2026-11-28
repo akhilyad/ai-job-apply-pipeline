@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Briefcase, CreditCard, FileText, Layers, ListChecks, LogOut, Settings } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { ApplicationTrackerView } from "@/components/ApplicationTrackerView";
 import { AutoApplyQueueView } from "@/components/AutoApplyQueueView";
 import { JobFeedView } from "@/components/JobFeedView";
@@ -17,6 +17,8 @@ export default function HomePage() {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [authErr, setAuthErr] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [dashErr, setDashErr] = useState("");
 
   const [tab, setTab] = useState("onboarding");
   const [entitlements, setEntitlements] = useState<any>(null);
@@ -38,6 +40,7 @@ export default function HomePage() {
 
   const refreshAll = useCallback(async () => {
     if (!token) return;
+    setDashErr("");
     try {
       const [ent, prof, cvs, creds, qa, jobList, docList, appList] = await Promise.all([
         apiFetch("/api/billing/entitlements", {}, token),
@@ -57,9 +60,14 @@ export default function HomePage() {
       setJobs(jobList);
       setDocs(docList);
       setApplications(appList);
-    } catch {
-      localStorage.removeItem("ap_token");
-      setToken(null);
+    } catch (err: any) {
+      if (err instanceof ApiError && err.status === 401) {
+        localStorage.removeItem("ap_token");
+        setToken(null);
+        setAuthErr("Session expired or invalid. Please sign in again.");
+      } else {
+        setDashErr(err?.message || "Failed to load dashboard data. Please retry.");
+      }
     }
   }, [token]);
 
@@ -70,6 +78,7 @@ export default function HomePage() {
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthErr("");
+    setAuthLoading(true);
     try {
       const path = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
       const res: any = await apiFetch(path, {
@@ -77,9 +86,12 @@ export default function HomePage() {
         body: JSON.stringify({ email, password, ...(authMode === "signup" ? { full_name: fullName } : {}) }),
       });
       localStorage.setItem("ap_token", res.access_token);
+      if (res.entitlements) setEntitlements(res.entitlements);
       setToken(res.access_token);
     } catch (err: any) {
-      setAuthErr(err.message);
+      setAuthErr(err?.message || "Authentication failed.");
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -97,8 +109,8 @@ export default function HomePage() {
           <div className="text-xl font-bold text-slate-900">ApplyPilot</div>
           <p className="mt-1 text-sm text-slate-600">Automated job matching, PDF tailoring, and isolated Workday/LinkedIn execution.</p>
           <div className="mt-6 flex gap-2 border-b border-slate-200 pb-2 text-sm font-semibold">
-            <button onClick={() => setAuthMode("signup")} className={authMode === "signup" ? "text-blue-700" : "text-slate-400"}>Create account</button>
-            <button onClick={() => setAuthMode("login")} className={authMode === "login" ? "text-blue-700" : "text-slate-400"}>Sign in</button>
+            <button type="button" onClick={() => { setAuthMode("signup"); setAuthErr(""); }} className={authMode === "signup" ? "text-blue-700" : "text-slate-400"}>Create account</button>
+            <button type="button" onClick={() => { setAuthMode("login"); setAuthErr(""); }} className={authMode === "login" ? "text-blue-700" : "text-slate-400"}>Sign in</button>
           </div>
           <form onSubmit={handleAuth} className="mt-4 space-y-3">
             {authMode === "signup" && (
@@ -106,9 +118,9 @@ export default function HomePage() {
             )}
             <input type="email" placeholder="Work or personal email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" required />
             <input type="password" placeholder="Password (min 8 chars)" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" required />
-            {authErr && <div className="text-xs text-red-600">{authErr}</div>}
-            <button type="submit" className="w-full rounded-lg bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800">
-              {authMode === "signup" ? "Start Free Account (3 Tailored CVs)" : "Sign in"}
+            {authErr && <div className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{authErr}</div>}
+            <button type="submit" disabled={authLoading} className="w-full rounded-lg bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
+              {authLoading ? "Please wait..." : authMode === "signup" ? "Start Free Account (3 Tailored CVs)" : "Sign in"}
             </button>
           </form>
         </div>
@@ -168,6 +180,12 @@ export default function HomePage() {
         </header>
 
         <main className="flex-1 p-6 max-w-6xl w-full mx-auto">
+          {dashErr && (
+            <div className="mb-4 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+              <span>{dashErr}</span>
+              <button type="button" onClick={refreshAll} className="rounded bg-amber-700 px-2.5 py-1 font-semibold text-white">Retry</button>
+            </div>
+          )}
           {tab === "onboarding" && (
             <OnboardingProfileView token={token} profileData={profileData} baseCvs={baseCvs} credentials={credentials} qaList={qaList} onRefresh={refreshAll} onPaywall={(m) => { setPaywallReason(m); setPaywallOpen(true); }} />
           )}

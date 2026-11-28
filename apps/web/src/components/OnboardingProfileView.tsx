@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { KeyRound, ShieldCheck, Upload } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
@@ -14,12 +14,47 @@ interface Props {
   onPaywall: (msg: string) => void;
 }
 
+const CORE_FIELDS: [string, string][] = [
+  ["first_name", "First Name"],
+  ["last_name", "Last Name"],
+  ["email", "Email"],
+  ["phone_country_code", "Phone Country Code"],
+  ["phone_number", "Phone Number"],
+  ["city", "City"],
+  ["country", "Country"],
+  ["nationality", "Nationality"],
+  ["linkedin_url", "LinkedIn URL"],
+  ["portfolio_url", "Portfolio / GitHub URL"],
+  ["work_permit_status", "Work Permit Status"],
+  ["work_permit_end_date", "Permit End Date"],
+  ["requires_sponsorship", "Requires Sponsorship (Yes/No)"],
+  ["notice_period", "Notice Period"],
+  ["salary_expectation", "Salary Expectation"],
+  ["travel_percentage", "Willingness to Travel (%)"],
+  ["willing_to_relocate", "Willing to Relocate (Yes/No)"],
+  ["postal_code", "Postal Code"],
+];
+
 export function OnboardingProfileView({ token, profileData, baseCvs, credentials, qaList, onRefresh, onPaywall }: Props) {
   const [form, setForm] = useState<any>(profileData || {});
+  const dirtyRef = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingCv, setUploadingCv] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const [statusKind, setStatusKind] = useState<"success" | "warning" | "error">("success");
   const [credForm, setCredForm] = useState({ portal_type: "workday", portal_domain: "", search_url: "", login_url: "", email: "", password: "" });
   const [newQa, setNewQa] = useState({ company_tenant: "global", question_text: "", answer: "" });
+
+  useEffect(() => {
+    if (!dirtyRef.current && profileData && Object.keys(profileData).length > 0) {
+      setForm(profileData);
+    }
+  }, [profileData]);
+
+  const updateField = (key: string, val: any) => {
+    dirtyRef.current = true;
+    setForm((prev: any) => ({ ...prev, [key]: val }));
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,28 +62,67 @@ export function OnboardingProfileView({ token, profileData, baseCvs, credentials
     setStatusMsg("");
     try {
       await apiFetch("/api/profile", { method: "PUT", body: JSON.stringify({ ...form, mark_onboarding_complete: true }) }, token);
+      dirtyRef.current = false;
+      setStatusKind("success");
       setStatusMsg("Screening profile saved.");
       onRefresh();
     } catch (err: any) {
-      setStatusMsg(err.message);
+      setStatusKind("error");
+      setStatusMsg(err?.message || "Failed to save profile.");
     } finally {
       setSaving(false);
     }
   };
 
   const handleUploadCv = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
+    setUploadingCv(true);
+    setStatusMsg("");
     const fd = new FormData();
     fd.append("label", file.name.replace(/\.[^.]+$/, ""));
     fd.append("file", file);
     try {
-      await apiFetch("/api/profile/cvs", { method: "POST", body: fd }, token);
-      setStatusMsg(`Uploaded ${file.name}`);
+      const res: any = await apiFetch("/api/profile/cvs", { method: "POST", body: fd }, token);
+      const parsed = res?.parsed_profile || {};
+      const parsedEntries = Object.entries(parsed).filter(([, v]) => (Array.isArray(v) ? v.length > 0 : Boolean(v)));
+
+      if (parsedEntries.length > 0) {
+        dirtyRef.current = true;
+        setForm((prev: any) => {
+          const next = { ...prev };
+          for (const [k, v] of parsedEntries) {
+            if (Array.isArray(v)) {
+              next[k] = v;
+            } else if (!next[k] || k === "work_permit_status" || k === "notice_period" || k === "requires_sponsorship" || k === "travel_percentage" || k === "willing_to_relocate") {
+              next[k] = v;
+            }
+          }
+          return next;
+        });
+      }
+
+      if ((res?.extracted_chars ?? 1) === 0) {
+        setStatusKind("warning");
+        setStatusMsg(`Uploaded ${file.name}, but no selectable text was found in the PDF. Fill fields below and click Save profile.`);
+      } else if (parsedEntries.length > 0) {
+        setStatusKind("success");
+        setStatusMsg(`Uploaded ${file.name} and auto-filled ${parsedEntries.length} profile fields. Review below and click Save profile.`);
+      } else {
+        setStatusKind("warning");
+        setStatusMsg(`Uploaded ${file.name}. Complete any missing fields below and click Save profile.`);
+      }
       onRefresh();
     } catch (err: any) {
       if (err.code) onPaywall(err.message);
-      else setStatusMsg(err.message);
+      else {
+        setStatusKind("error");
+        setStatusMsg(err?.message || "CV upload failed.");
+      }
+    } finally {
+      setUploadingCv(false);
+      inputEl.value = "";
     }
   };
 
@@ -57,37 +131,51 @@ export function OnboardingProfileView({ token, profileData, baseCvs, credentials
     try {
       await apiFetch("/api/profile/credentials", { method: "POST", body: JSON.stringify(credForm) }, token);
       setCredForm({ portal_type: "workday", portal_domain: "", search_url: "", login_url: "", email: "", password: "" });
+      setStatusKind("success");
       setStatusMsg("Portal credentials encrypted with AES-256-GCM.");
       onRefresh();
     } catch (err: any) {
-      setStatusMsg(err.message);
+      setStatusKind("error");
+      setStatusMsg(err?.message || "Failed to store credentials.");
     }
   };
 
   const handleAddQa = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch("/api/profile/qa", { method: "POST", body: JSON.stringify(newQa) }, token);
-    setNewQa({ company_tenant: "global", question_text: "", answer: "" });
-    onRefresh();
+    try {
+      await apiFetch("/api/profile/qa", { method: "POST", body: JSON.stringify(newQa) }, token);
+      setNewQa({ company_tenant: "global", question_text: "", answer: "" });
+      onRefresh();
+    } catch (err: any) {
+      setStatusKind("error");
+      setStatusMsg(err?.message || "Failed to save Q&A rule.");
+    }
   };
+
+  const badgeColors =
+    statusKind === "error"
+      ? "bg-red-50 text-red-700"
+      : statusKind === "warning"
+      ? "bg-amber-50 text-amber-800"
+      : "bg-emerald-50 text-emerald-700";
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Onboarding & ATS Screening Profile</h1>
-          <p className="text-sm text-slate-600">Configure your canonical profile, base CVs, and AES-256 encrypted portal credentials once.</p>
+          <h1 className="text-2xl font-bold text-slate-900">Onboarding &amp; ATS Screening Profile</h1>
+          <p className="text-sm text-slate-600">Upload your base CV to auto-fill screening fields, review them, and click Save profile.</p>
         </div>
-        {statusMsg && <span className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700">{statusMsg}</span>}
+        {statusMsg && <span className={`rounded-lg px-3 py-1.5 text-xs font-medium ${badgeColors}`}>{statusMsg}</span>}
       </div>
 
       {/* Base CVs */}
       <div className="rounded-xl border border-slate-200 bg-white p-5">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-900">Base CV Profiles</h2>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800">
-            <Upload className="h-4 w-4" /> Upload Base CV (PDF)
-            <input type="file" accept=".pdf,.txt" className="hidden" onChange={handleUploadCv} />
+          <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 ${uploadingCv ? "opacity-60 pointer-events-none" : ""}`}>
+            <Upload className="h-4 w-4" /> {uploadingCv ? "Uploading & Parsing CV..." : "Upload Base CV (PDF)"}
+            <input type="file" accept=".pdf,.txt" className="hidden" disabled={uploadingCv} onChange={handleUploadCv} />
           </label>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -105,30 +193,21 @@ export function OnboardingProfileView({ token, profileData, baseCvs, credentials
 
       {/* Canonical Screening Form */}
       <form onSubmit={handleSaveProfile} className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-        <h2 className="text-base font-semibold text-slate-900">Core Candidate & Screening Fields</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-slate-900">Core Candidate &amp; Screening Fields</h2>
+          {((form.experience_entries?.length || 0) > 0 || (form.education_entries?.length || 0) > 0 || (form.languages?.length || 0) > 0) && (
+            <span className="text-xs text-slate-500">
+              Parsed CV history: {form.experience_entries?.length || 0} roles · {form.education_entries?.length || 0} education · {form.languages?.length || 0} languages
+            </span>
+          )}
+        </div>
         <div className="grid gap-4 md:grid-cols-3">
-          {[
-            ["first_name", "First Name"],
-            ["last_name", "Last Name"],
-            ["email", "Email"],
-            ["phone_country_code", "Phone Country Code"],
-            ["phone_number", "Phone Number"],
-            ["city", "City"],
-            ["country", "Country"],
-            ["nationality", "Nationality"],
-            ["linkedin_url", "LinkedIn URL"],
-            ["work_permit_status", "Work Permit Status"],
-            ["work_permit_end_date", "Permit End Date"],
-            ["requires_sponsorship", "Requires Sponsorship (Yes/No)"],
-            ["notice_period", "Notice Period"],
-            ["salary_expectation", "Salary Expectation"],
-            ["travel_percentage", "Willingness to Travel (%)"],
-          ].map(([key, label]) => (
+          {CORE_FIELDS.map(([key, label]) => (
             <label key={key} className="block text-xs font-medium text-slate-700">
               {label}
               <input
                 value={form[key] || ""}
-                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                onChange={(e) => updateField(key, e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
               />
             </label>
@@ -139,7 +218,7 @@ export function OnboardingProfileView({ token, profileData, baseCvs, credentials
             Skills (comma-separated)
             <input
               value={(form.skills || []).join(", ")}
-              onChange={(e) => setForm({ ...form, skills: e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean) })}
+              onChange={(e) => updateField("skills", e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean))}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </label>
@@ -147,12 +226,12 @@ export function OnboardingProfileView({ token, profileData, baseCvs, credentials
             Target Role Keywords (comma-separated)
             <input
               value={(form.target_keywords || []).join(", ")}
-              onChange={(e) => setForm({ ...form, target_keywords: e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean) })}
+              onChange={(e) => updateField("target_keywords", e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean))}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </label>
         </div>
-        <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
+        <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60">
           {saving ? "Saving..." : "Save profile"}
         </button>
       </form>

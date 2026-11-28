@@ -18,3 +18,7 @@ npm-debug.log*
 # Playwright / Browser Profiles
 browser_profiles/
 *.png
+.vercel/
+
+.vercel
+.env*

@@ -268,3 +268,54 @@ def test_hitl_needs_input_resume_and_csv_export():
     csv_resp = client.get("/api/applications/export/csv", headers=hdr)
     assert csv_resp.status_code == 200
     assert "JR999,Rolls-Royce,Electrical Engineer" in csv_resp.text
+
+
+def test_upload_cv_parses_and_autofills_profile():
+    u = _signup("cvparse@example.com", "Jane Doe")
+    hdr = {"Authorization": f"Bearer {u['access_token']}"}
+    sample_cv = (
+        "JANE DOE\n"
+        "+49 176 98765432 | jane.doe@example.com | Berlin, Germany\n"
+        "https://www.linkedin.com/in/janedoe-eng\n"
+        "Nationality: Indian\n"
+        "Work Authorization: Permanent Residence (Niederlassungserlaubnis) valid until 12/2030\n"
+        "Notice Period: Available immediately | Salary Expectation: 82,000 EUR | Willingness to travel: 100%\n\n"
+        "SKILLS\n"
+        "IEC 61131-3, SCADA, ABB 800xA, TIA Portal, Python, FAT, SAT\n\n"
+        "EXPERIENCE\n"
+        "Senior Controls Engineer | Alpha Grid GmbH 01/2022 - Present\n"
+        "- Commissioned HVDC substations and Siemens S7 PLCs across Germany.\n\n"
+        "EDUCATION\n"
+        "M.Sc. Electrical Engineering | TU Berlin 2018 - 2020\n\n"
+        "LANGUAGES\n"
+        "English (Native), German (B2 Intermediate)\n"
+    ).encode("utf-8")
+
+    r_up = client.post(
+        "/api/profile/cvs",
+        headers=hdr,
+        data={"label": "Engineering CV"},
+        files={"file": ("Jane_Doe_CV.txt", sample_cv, "text/plain")},
+    )
+    assert r_up.status_code == 201, r_up.text
+    body = r_up.json()
+    parsed = body["parsed_profile"]
+    assert body["extracted_chars"] > 100
+    assert parsed["phone_country_code"] == "+49"
+    assert parsed["city"] == "Berlin"
+    assert parsed["country"] == "Germany"
+    assert parsed["nationality"] == "Indian"
+    assert "linkedin.com/in/janedoe-eng" in parsed["linkedin_url"]
+    assert "Permanent Residence" in parsed["work_permit_status"]
+    assert parsed["requires_sponsorship"] == "No"
+    assert parsed["travel_percentage"] == "100%"
+    assert "IEC 61131-3" in parsed["skills"]
+    assert len(parsed["experience_entries"]) >= 1
+    assert len(parsed["education_entries"]) >= 1
+
+    # Profile DB should have empty fields auto-filled too
+    prof = client.get("/api/profile", headers=hdr).json()["profile"]
+    assert prof["city"] == "Berlin"
+    assert prof["country"] == "Germany"
+    assert prof["first_name"] == "Jane"
+    assert prof["last_name"] == "Doe"
