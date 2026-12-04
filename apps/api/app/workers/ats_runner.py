@@ -123,7 +123,13 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
         ).first
         if sub_btn.count() > 0:
             safe_workday_click(page, sub_btn)
-            wait_for_workday_ready(page, timeout_ms=20000)
+            wait_for_workday_ready(page, timeout_ms=10000)
+            if page.locator("[data-automation-id='signInFormo']").count() > 0:
+                try:
+                    sub_btn.click(timeout=5000)
+                    wait_for_workday_ready(page, timeout_ms=15000)
+                except Exception:
+                    pass
             if page.locator("[data-automation-id='signInFormo']").count() > 0:
                 try:
                     pw_inp.press("Enter")
@@ -343,11 +349,14 @@ def execute_application_run(application_id: str, tenant_id: str) -> None:
                     safe_workday_click(page, next_btn)
                     wait_for_workday_ready(page, timeout_ms=15000)
                     if _step_signature(page) == before_sig and next_btn.count() > 0 and next_btn.is_visible() and next_btn.is_enabled():
-                        try:
-                            next_btn.click(force=True, timeout=4000)
-                            wait_for_workday_ready(page, timeout_ms=12000)
-                        except Exception:
-                            pass
+                        for force_flag in (False, True):
+                            try:
+                                next_btn.click(force=force_flag, timeout=4000)
+                                wait_for_workday_ready(page, timeout_ms=12000)
+                                if _step_signature(page) != before_sig:
+                                    break
+                            except Exception:
+                                pass
 
                     if "submit" in btn_label:
                         after_low = (page.locator("body").inner_text(timeout=4000) or "").lower()
