@@ -71,9 +71,14 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
 
     signed_in = page.locator(
         "[data-automation-id='utilityButtonSignedIn'], "
+        "[data-automation-id='accountSettingsButton'], "
         "[data-automation-id='userProfile'], "
-        "a:has-text('Candidate Home')"
+        "a:has-text('Candidate Home'), "
+        "a:has-text('My Applications'), "
+        "h1:has-text('Welcome,')"
     )
+    if "/userhome" in (page.url or "").lower():
+        return
     if signed_in.count() > 0:
         try:
             if signed_in.first.is_visible():
@@ -110,20 +115,21 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
         if em_inp.count() > 0 and em_inp.is_visible():
             human_type(page, em_inp, portal_email, allow_typo=False)
         human_type(page, pw_inp, portal_password, allow_typo=False)
-        sub_btn = page.locator("[data-automation-id='signInSubmitButton'], button[type='submit']:visible").first
+        sub_btn = page.locator(
+            "[data-automation-id='noCaptchaWrapper'] [data-automation-id='click_filter'], "
+            "[data-automation-id='click_filter'][role='button'], "
+            "[data-automation-id='signInSubmitButton'], "
+            "button[type='submit']:visible"
+        ).first
         if sub_btn.count() > 0:
             safe_workday_click(page, sub_btn)
-            page.wait_for_timeout(1200)
-            if page.locator("[data-automation-id='signInSubmitButton']").count() > 0:
-                try:
-                    sub_btn.click(force=True, timeout=4000)
-                except Exception:
-                    pass
+            wait_for_workday_ready(page, timeout_ms=20000)
+            if page.locator("[data-automation-id='signInFormo']").count() > 0:
                 try:
                     pw_inp.press("Enter")
+                    wait_for_workday_ready(page, timeout_ms=12000)
                 except Exception:
                     pass
-            wait_for_workday_ready(page, timeout_ms=20000)
         err_loc = page.locator("[data-automation-id='errorMessage'], [role='alert']").first
         if err_loc.count() > 0 and err_loc.is_visible():
             err_txt = (err_loc.inner_text() or "").strip()
