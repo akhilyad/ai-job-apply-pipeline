@@ -21,7 +21,7 @@ export function PaywallModal({ open, reason, currentTier, onClose, onSelectPlan 
           <div>
             <h2 className="text-xl font-bold text-slate-900">Upgrade your application capacity</h2>
             <p className="mt-1 text-sm text-slate-600">
-              {reason || "Unlock automated Playwright submissions across Workday, LinkedIn, and direct portals."}
+              {reason || "Unlock automated Playwright submissions across Workday and direct career portals."}
             </p>
           </div>
           <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">

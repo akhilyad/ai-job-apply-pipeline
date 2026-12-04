@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "ONYX — Multi-Tenant ATS Automation",
-  description: "Automated job discovery, CV tailoring, and Workday/LinkedIn application pipelines.",
+  description: "Automated job discovery, CV tailoring, and Workday and direct career portal pipelines.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

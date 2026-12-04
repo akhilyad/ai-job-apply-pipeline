@@ -1,4 +1,4 @@
-"""Isolated per-tenant, per-run human-like Playwright browser helper."""
+"""Isolated per-tenant, per-run human-like Playwright & Workday SPA helpers."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def isolated_human_context(
     browser_ws_endpoint: str | None = None,
 ):
     """Spin up an isolated ephemeral context per tenant run so cookies/sessions never leak."""
-    with tempfile.TemporaryDirectory(prefix="ap_run_") as tmp_dir, sync_playwright() as p:
+    with tempfile.TemporaryDirectory(prefix="onyx_run_") as tmp_dir, sync_playwright() as p:
         remote_browser = None
         ctx: BrowserContext | None = None
         if browser_ws_endpoint:
@@ -101,14 +101,18 @@ def human_scroll_page(page: Page, delta_y: int) -> None:
         page.wait_for_timeout(random.randint(35, 110))
 
 
-def human_move_and_click(page: Page, locator: Locator) -> None:
+def human_move_and_click(page: Page, locator: Locator, force_fallback: bool = True) -> None:
     locator.wait_for(state="visible", timeout=15000)
+    try:
+        locator.scroll_into_view_if_needed(timeout=4000)
+    except Exception:
+        pass
     box = locator.bounding_box()
     if not box:
-        locator.click()
+        locator.click(force=force_fallback)
         return
-    tx = box["x"] + box["width"] * random.uniform(0.25, 0.75)
-    ty = box["y"] + box["height"] * random.uniform(0.25, 0.75)
+    tx = box["x"] + box["width"] * random.uniform(0.3, 0.7)
+    ty = box["y"] + box["height"] * random.uniform(0.3, 0.7)
     sx = getattr(page, "_cursor_x", random.uniform(100, 400))
     sy = getattr(page, "_cursor_y", random.uniform(100, 400))
     cx = (sx + tx) / 2 + random.uniform(-60, 60)
@@ -122,10 +126,82 @@ def human_move_and_click(page: Page, locator: Locator) -> None:
         page.mouse.move(x, y)
         page.wait_for_timeout(random.randint(8, 20))
     page._cursor_x, page._cursor_y = tx, ty
-    page.wait_for_timeout(random.randint(150, 400))
+    page.wait_for_timeout(random.randint(120, 320))
     page.mouse.down()
     page.wait_for_timeout(random.randint(40, 100))
     page.mouse.up()
+
+
+def safe_workday_click(page: Page, locator: Locator) -> None:
+    """Click Workday buttons cleanly even when click_filter overlays intercept DOM clicks."""
+    locator.wait_for(state="visible", timeout=15000)
+    try:
+        locator.scroll_into_view_if_needed(timeout=4000)
+    except Exception:
+        pass
+    try:
+        human_move_and_click(page, locator)
+    except Exception:
+        locator.click(force=True, timeout=8000)
+
+
+def wait_for_workday_ready(page: Page, timeout_ms: int = 25000) -> None:
+    """Wait for Workday SPA spinners/skeletons to disappear and controls to hydrate."""
+    try:
+        page.wait_for_load_state("domcontentloaded", timeout=min(10000, timeout_ms))
+    except Exception:
+        pass
+
+    spinner_sel = (
+        "[data-automation-id='loadingSpinner'], "
+        "[data-automation-id='spinner'], "
+        "[role='progressbar']"
+    )
+    ready_sel = (
+        "[data-automation-id='jobTitle'], "
+        "[data-automation-id='adventureButton'], "
+        "[data-automation-id='autofillWithResume'], "
+        "[data-automation-id='email'], "
+        "input[type='password'], "
+        "[data-automation-id='signInLink'], "
+        "[data-automation-id='file-upload-input-ref'], "
+        "[data-automation-id='formField'], "
+        "[data-automation-id='bottom-navigation-next-button'], "
+        "[data-automation-id='errorMessage']"
+    )
+
+    slices = max(1, timeout_ms // 400)
+    for _ in range(slices):
+        page.wait_for_timeout(400)
+        try:
+            if page.locator(spinner_sel).first.is_visible():
+                continue
+        except Exception:
+            pass
+        try:
+            if page.locator(ready_sel).count() > 0:
+                page.wait_for_timeout(400)
+                return
+        except Exception:
+            pass
+    page.wait_for_timeout(500)
+
+
+def dismiss_workday_cookies(page: Page) -> None:
+    for sel in (
+        "button[data-automation-id='legalNoticeAcceptButton']",
+        "button:has-text('Accept Cookies')",
+        "button:has-text('Decline')",
+        "button:has-text('Accept All')",
+    ):
+        try:
+            btn = page.locator(sel).first
+            if btn.count() > 0 and btn.is_visible():
+                btn.click(force=True)
+                page.wait_for_timeout(300)
+                return
+        except Exception:
+            pass
 
 
 def human_type(page: Page, locator: Locator, text: str, allow_typo: bool = True, clear_first: bool = True) -> None:

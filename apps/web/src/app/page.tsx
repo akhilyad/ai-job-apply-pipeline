@@ -110,7 +110,7 @@ export default function HomePage() {
           <div className="mb-1">
             <OnyxLogo size={32} subtitle="Autonomous Career Engine" />
           </div>
-          <p className="mt-2 text-sm text-slate-600">Automated job matching, PDF tailoring, and isolated Workday/LinkedIn execution.</p>
+          <p className="mt-2 text-sm text-slate-600">Automated job matching, PDF tailoring, and isolated Workday &amp; direct portal execution.</p>
           <div className="mt-6 flex gap-2 border-b border-slate-200 pb-2 text-sm font-semibold">
             <button type="button" onClick={() => { setAuthMode("signup"); setAuthErr(""); }} className={authMode === "signup" ? "text-blue-700" : "text-slate-400"}>Create account</button>
             <button type="button" onClick={() => { setAuthMode("login"); setAuthErr(""); }} className={authMode === "login" ? "text-blue-700" : "text-slate-400"}>Sign in</button>

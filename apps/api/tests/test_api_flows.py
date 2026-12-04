@@ -134,12 +134,12 @@ def test_paywall_metering_stripe_webhooks_and_tailoring():
                 },
                 {
                     "external_job_id": "JR1002",
-                    "portal_type": "linkedin",
-                    "portal_domain": "linkedin.com",
-                    "company": "Siemens",
+                    "portal_type": "tesla",
+                    "portal_domain": "tesla.com",
+                    "company": "Tesla",
                     "title": "Automation Engineer",
-                    "location": "Munich, Germany",
-                    "job_url": "https://www.linkedin.com/jobs/view/JR1002/",
+                    "location": "Berlin, Germany",
+                    "job_url": "https://www.tesla.com/careers/search/job/automation-engineer-JR1002",
                     "jd_text": "PLC and SCADA engineer needed.",
                 },
             ]
@@ -319,3 +319,118 @@ def test_upload_cv_parses_and_autofills_profile():
     assert prof["country"] == "Germany"
     assert prof["first_name"] == "Jane"
     assert prof["last_name"] == "Doe"
+
+
+def test_linkedin_eliminated_and_pipeline_auto_drafts_cv_and_cover_letter(monkeypatch):
+    u = _signup("pipeline@example.com", "Alex Grid")
+    hdr = {"Authorization": f"Bearer {u['access_token']}"}
+    client.put(
+        "/api/profile",
+        headers=hdr,
+        json={
+            "first_name": "Alex",
+            "last_name": "Grid",
+            "email": "pipeline@example.com",
+            "city": "Berlin",
+            "country": "Germany",
+            "skills": ["IEC 61131-3", "SCADA", "PLC", "ABB 800xA", "FAT", "SAT"],
+            "target_keywords": ["Controls", "Automation", "Electrical"],
+            "experience_entries": [
+                {
+                    "job_title": "Controls Engineer",
+                    "company": "GridCo",
+                    "location": "Berlin",
+                    "from_date": "01/2023",
+                    "to_date": "Present",
+                    "bullets": ["Commissioned IEC 61131-3 SCADA controls."],
+                },
+                {
+                    "job_title": "Automation Engineer",
+                    "company": "PowerCo",
+                    "location": "Munich",
+                    "from_date": "01/2021",
+                    "to_date": "12/2022",
+                    "bullets": ["Delivered FAT/SAT packages."],
+                },
+            ],
+            "education_entries": [{"degree": "M.Sc.", "institution": "TU Berlin", "location": "Berlin"}],
+        },
+    )
+
+    # 1. LinkedIn search/ingest must be eliminated
+    r_li = client.post(
+        "/api/jobs/run-pipeline",
+        headers=hdr,
+        json={"portal_url": "https://www.linkedin.com/jobs/", "portal_type": "linkedin"},
+    )
+    assert r_li.status_code == 200
+    assert r_li.json()["skipped_linkedin"] == 1
+    assert r_li.json()["scraped"] == 0
+
+    r_ing = client.post(
+        "/api/jobs/ingest",
+        headers=hdr,
+        json={
+            "jobs": [
+                {
+                    "external_job_id": "LI99",
+                    "portal_type": "linkedin",
+                    "portal_domain": "linkedin.com",
+                    "company": "SkipCo",
+                    "title": "Controls Engineer",
+                    "job_url": "https://www.linkedin.com/jobs/view/99",
+                }
+            ]
+        },
+    )
+    assert r_ing.status_code == 200
+    assert r_ing.json()["skipped_linkedin"] == 1
+    assert r_ing.json()["ingested"] == 0
+
+    # 2. Non-LinkedIn Workday scrape -> shortlist -> auto-draft BOTH CV + Cover Letter PDFs
+    from app.routers import jobs as jobs_router
+
+    def fake_scrape(**kwargs):
+        return [
+            {
+                "external_job_id": "JR7701",
+                "portal_type": "workday",
+                "portal_domain": "abb.wd3.myworkdayjobs.com",
+                "company": "ABB",
+                "title": "Senior Controls Engineer",
+                "location": "Berlin, Germany",
+                "employment_type": "Full-time",
+                "posted_label": "Posted Today",
+                "job_url": "https://abb.wd3.myworkdayjobs.com/en-US/External_Career_Page/job/JR7701",
+                "apply_url": "https://abb.wd3.myworkdayjobs.com/en-US/External_Career_Page/job/JR7701",
+                "jd_text": "Controls Engineer with IEC 61131-3, SCADA, ABB 800xA, FAT, and SAT.",
+            }
+        ]
+
+    monkeypatch.setattr(jobs_router, "scrape_non_linkedin_portal", fake_scrape)
+
+    r_pipe = client.post(
+        "/api/jobs/run-pipeline",
+        headers=hdr,
+        json={
+            "portal_url": "https://abb.wd3.myworkdayjobs.com/en-US/External_Career_Page",
+            "location": "Germany",
+            "min_score": 40,
+            "auto_draft": True,
+        },
+    )
+    assert r_pipe.status_code == 200, r_pipe.text
+    res = r_pipe.json()
+    assert res["scraped"] == 1
+    assert res["shortlisted"] == 1
+    assert res["drafted"] == 1
+    assert res["skipped_linkedin"] == 0
+
+    # Verify BOTH tailored CV and Cover Letter PDFs exist in Tailoring Studio
+    docs = client.get("/api/tailoring", headers=hdr).json()
+    assert len(docs) == 1
+    cv_pdf = client.get(docs[0]["cv_download_url"], headers=hdr)
+    cl_pdf = client.get(docs[0]["cover_letter_download_url"], headers=hdr)
+    assert cv_pdf.status_code == 200 and cv_pdf.content.startswith(b"%PDF")
+    assert cl_pdf.status_code == 200 and cl_pdf.content.startswith(b"%PDF")
+

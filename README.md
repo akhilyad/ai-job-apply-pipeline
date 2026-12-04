@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>Every application tailored, verified against your profile, and isolated per tenant.</b><br/>
-  ONYX discovers roles across Workday, LinkedIn, and direct portals, scores them against your CV,<br/>
+  ONYX discovers roles across Workday and direct career portals, scores them against your CV,<br/>
   renders role-specific PDFs, and runs human-paced Playwright submissions with pause-and-resume screening.
 </p>
 
@@ -30,7 +30,7 @@ ONYX separates discovery, PDF generation, and browser submission into an isolate
 - **Generates** role-specific CV and cover letter PDFs cleanly via pure-Python ReportLab rendering.
 - **Executes** form submissions in ephemeral per-run browser contexts with human-paced typing, curved mouse paths, incremental scrolling, and `Needs Input` pause-and-resume for unmapped mandatory (`*`) portal questions.
 
-**Supported today:** Multi-tenant Workday (`*.myworkdayjobs.com`), LinkedIn Easy Apply, and direct career portals, with PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`), AES-256-GCM credential storage, Stripe Checkout + webhooks, and a 5-view Next.js dashboard.
+**Supported today:** Multi-tenant Workday (`*.myworkdayjobs.com`) and direct career portals (LinkedIn search eliminated), with PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`), AES-256-GCM credential storage, Stripe Checkout + webhooks, and a 5-view Next.js dashboard.
 **Out of scope:** Automated CAPTCHA solving (workers fail/pause for user handling), automated email inbox OAuth polling inside the SaaS worker, and non-PDF base CV OCR.
 
 **Design rule.** Paid credits are never deducted speculatively. Tailoring credits deduct only after PDF bytes are written to object storage; Auto-Apply credits deduct only after the worker records a confirmed `Submitted` state.
@@ -113,7 +113,7 @@ sequenceDiagram
     participant T as Tailoring Service
     participant Q as Redis / Local Queue
     participant W as Playwright Worker
-    participant P as Target Portal (Workday/LinkedIn)
+    participant P as Target Portal (Workday/Direct)
     participant D as PostgreSQL + S3/R2
 
     U->>A: POST /api/jobs/ingest (scraped postings)

@@ -249,7 +249,6 @@ export function OnboardingProfileView({ token, profileData, baseCvs, credentials
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           >
             <option value="workday">Workday</option>
-            <option value="linkedin">LinkedIn</option>
             <option value="tesla">Direct Portal</option>
           </select>
           <input
