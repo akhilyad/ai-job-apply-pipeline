@@ -123,19 +123,20 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
         ).first
         if sub_btn.count() > 0:
             safe_workday_click(page, sub_btn)
-            wait_for_workday_ready(page, timeout_ms=10000)
-            if page.locator("[data-automation-id='signInFormo']").count() > 0:
-                try:
-                    sub_btn.click(timeout=5000)
-                    wait_for_workday_ready(page, timeout_ms=15000)
-                except Exception:
-                    pass
-            if page.locator("[data-automation-id='signInFormo']").count() > 0:
-                try:
-                    pw_inp.press("Enter")
-                    wait_for_workday_ready(page, timeout_ms=12000)
-                except Exception:
-                    pass
+            try:
+                page.locator("[data-automation-id='signInFormo']").first.wait_for(state="detached", timeout=15000)
+            except Exception:
+                if page.locator("[data-automation-id='signInFormo']").count() > 0:
+                    try:
+                        sub_btn.click(timeout=5000)
+                        page.locator("[data-automation-id='signInFormo']").first.wait_for(state="detached", timeout=12000)
+                    except Exception:
+                        try:
+                            pw_inp.press("Enter")
+                            page.locator("[data-automation-id='signInFormo']").first.wait_for(state="detached", timeout=10000)
+                        except Exception:
+                            pass
+            wait_for_workday_ready(page, timeout_ms=20000)
         err_loc = page.locator("[data-automation-id='errorMessage'], [role='alert']").first
         if err_loc.count() > 0 and err_loc.is_visible():
             err_txt = (err_loc.inner_text() or "").strip()
@@ -347,11 +348,21 @@ def execute_application_run(application_id: str, tenant_id: str) -> None:
                     btn_label = (next_btn.inner_text() or "").strip().lower()
                     before_sig = _step_signature(page)
                     safe_workday_click(page, next_btn)
-                    wait_for_workday_ready(page, timeout_ms=15000)
+                    for _ in range(20):
+                        page.wait_for_timeout(500)
+                        if _step_signature(page) != before_sig:
+                            break
+                        if page.locator("[data-automation-id='errorMessage'], [role='alert']").count() > 0:
+                            break
+                    wait_for_workday_ready(page, timeout_ms=12000)
                     if _step_signature(page) == before_sig and next_btn.count() > 0 and next_btn.is_visible() and next_btn.is_enabled():
                         for force_flag in (False, True):
                             try:
                                 next_btn.click(force=force_flag, timeout=4000)
+                                for _ in range(16):
+                                    page.wait_for_timeout(500)
+                                    if _step_signature(page) != before_sig:
+                                        break
                                 wait_for_workday_ready(page, timeout_ms=12000)
                                 if _step_signature(page) != before_sig:
                                     break
