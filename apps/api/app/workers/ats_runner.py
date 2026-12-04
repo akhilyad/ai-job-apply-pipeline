@@ -158,8 +158,8 @@ def _wait_and_upload_workday_file(page, file_path: Path) -> bool:
 
 def _step_signature(page) -> str:
     try:
-        hs = [h.strip() for h in page.locator("h1, h2").all_inner_texts() if h.strip()]
-        return f"{page.url}|{'|'.join(hs[:3])}"
+        hs = [h.strip() for h in page.locator("h1, h2, h3").all_inner_texts() if h.strip()]
+        return f"{page.url}|{'|'.join(hs[:4])}"
     except Exception:
         return page.url
 
@@ -275,7 +275,7 @@ def execute_application_run(application_id: str, tenant_id: str) -> None:
                         _authenticate_workday(page, portal_email, portal_password, db, app_row)
                         continue
 
-                    headings = " | ".join(page.locator("h1, h2").all_inner_texts()).lower()
+                    headings = " | ".join(page.locator("h1, h2, h3").all_inner_texts()).lower()
                     if page.locator("input[data-automation-id='file-upload-input-ref'], input[type='file']").count() > 0 and "application questions" not in headings:
                         if _wait_and_upload_workday_file(page, cv_file):
                             _log_step(db, app_row, f"Attached CV ({cv_file.name})")
