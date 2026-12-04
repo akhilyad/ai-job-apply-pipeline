@@ -101,13 +101,18 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
         safe_workday_click(page, sign_in_link)
         wait_for_workday_ready(page, timeout_ms=15000)
 
-    em_inp = page.locator("[data-automation-id='email'], input[type='email']").first
-    pw_inp = page.locator("[data-automation-id='password'], input[type='password']").first
+    scope = page.locator("div[data-behavior-click-outside-close='topmost']").last
+    root = scope if (scope.count() > 0 and scope.is_visible()) else page
+
+    em_inp = root.locator("[data-automation-id='email']:visible, input[type='email']:visible").last
+    pw_inp = root.locator("[data-automation-id='password']:visible, input[type='password']:visible").last
     if (em_inp.count() == 0 or not em_inp.is_visible()) and page.locator("[data-automation-id='utilityButtonSignIn']").count() > 0:
         safe_workday_click(page, page.locator("[data-automation-id='utilityButtonSignIn']").first)
         wait_for_workday_ready(page, timeout_ms=15000)
-        em_inp = page.locator("[data-automation-id='email'], input[type='email']").first
-        pw_inp = page.locator("[data-automation-id='password'], input[type='password']").first
+        scope = page.locator("div[data-behavior-click-outside-close='topmost']").last
+        root = scope if (scope.count() > 0 and scope.is_visible()) else page
+        em_inp = root.locator("[data-automation-id='email']:visible, input[type='email']:visible").last
+        pw_inp = root.locator("[data-automation-id='password']:visible, input[type='password']:visible").last
 
     if pw_inp.count() > 0 and pw_inp.is_visible():
         if not portal_password:
@@ -115,27 +120,29 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
         if em_inp.count() > 0 and em_inp.is_visible():
             human_type(page, em_inp, portal_email, allow_typo=False)
         human_type(page, pw_inp, portal_password, allow_typo=False)
-        sub_btn = page.locator(
-            "[data-automation-id='noCaptchaWrapper'] [data-automation-id='click_filter'], "
-            "[data-automation-id='click_filter'][role='button'], "
-            "[data-automation-id='signInSubmitButton'], "
+        sub_btn = root.locator(
+            "[data-automation-id='click_filter'][aria-label='Sign In']:visible, "
+            "[data-automation-id='noCaptchaWrapper'] [data-automation-id='click_filter']:visible, "
+            "[data-automation-id='signInSubmitButton']:visible, "
             "button[type='submit']:visible"
-        ).first
+        ).last
         if sub_btn.count() > 0:
-            safe_workday_click(page, sub_btn)
             try:
-                page.locator("[data-automation-id='signInFormo']").first.wait_for(state="detached", timeout=15000)
+                sub_btn.scroll_into_view_if_needed(timeout=4000)
+                sub_btn.hover(timeout=4000)
+                page.wait_for_timeout(180)
+            except Exception:
+                pass
+            sub_btn.click(timeout=8000)
+            try:
+                page.locator("[data-automation-id='signInFormo']").first.wait_for(state="detached", timeout=18000)
             except Exception:
                 if page.locator("[data-automation-id='signInFormo']").count() > 0:
                     try:
-                        sub_btn.click(timeout=5000)
+                        pw_inp.press("Enter")
                         page.locator("[data-automation-id='signInFormo']").first.wait_for(state="detached", timeout=12000)
                     except Exception:
-                        try:
-                            pw_inp.press("Enter")
-                            page.locator("[data-automation-id='signInFormo']").first.wait_for(state="detached", timeout=10000)
-                        except Exception:
-                            pass
+                        pass
             wait_for_workday_ready(page, timeout_ms=20000)
         err_loc = page.locator("[data-automation-id='errorMessage'], [role='alert']").first
         if err_loc.count() > 0 and err_loc.is_visible():
