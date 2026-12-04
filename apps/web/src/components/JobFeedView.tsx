@@ -165,7 +165,7 @@ export function JobFeedView({ token, jobs, onRefresh, onPaywall, onSwitchTab }: 
         </div>
         <div className="grid gap-3 md:grid-cols-4">
           <input
-            placeholder="Portal URL (blank = saved Vault portals / Tesla)"
+            placeholder="Portal URL (blank = saved Vault portals / ABB Workday)"
             value={pipelineForm.portal_url}
             onChange={(e) => setPipelineForm({ ...pipelineForm, portal_url: e.target.value })}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm md:col-span-2"

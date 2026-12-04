@@ -309,9 +309,9 @@ def run_scrape_shortlist_and_draft_pipeline(payload: PipelineRunRequest, user: C
         if not sources:
             sources.append(
                 {
-                    "portal_type": "tesla",
-                    "portal_domain": "tesla.com",
-                    "search_url": "https://www.tesla.com/careers/search/?site=DE",
+                    "portal_type": "workday",
+                    "portal_domain": "abb.wd3.myworkdayjobs.com",
+                    "search_url": "https://abb.wd3.myworkdayjobs.com/en-US/External_Career_Page",
                 }
             )
 

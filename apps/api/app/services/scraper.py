@@ -34,21 +34,32 @@ def parse_workday_cxs_endpoint(portal_domain: str, search_url: str = "") -> tupl
 def _location_matches(loc_text: str, location_filter: str) -> bool:
     if not location_filter:
         return True
-    loc_l = (loc_text or "").lower()
+    loc_l = (loc_text or "").lower().strip()
+    if not loc_l:
+        return True
     flt_l = location_filter.lower().strip()
     if flt_l in ("germany", "de", "deutschland"):
-        if not loc_l:
+        if "germany" in loc_l or "deutschland" in loc_l or re.search(r",\s*de\b", loc_l):
             return True
-        return any(
-            k in loc_l
-            for k in (
-                "germany", "deutschland", ", de", "berlin", "munich", "münchen",
-                "hamburg", "frankfurt", "stuttgart", "cologne", "köln", "düsseldorf",
-                "mannheim", "hannover", "nuremberg", "nürnberg", "leipzig", "dresden",
-                "essen", "dortmund", "bremen", "karlsruhe", "augsburg", "regensburg",
+        if any(
+            non_de in loc_l
+            for non_de in (
+                "united states", "usa", "wisconsin", "california", "texas", "mexico",
+                "china", "india", "canada", "brazil", "united kingdom", "saudi", "uae",
+                "australia", "japan", "poland", "france", "italy", "spain",
+            )
+        ):
+            return False
+        return bool(
+            re.search(
+                r"(?:^|[\s,])(berlin|munich|münchen|hamburg|frankfurt|stuttgart|cologne|köln|"
+                r"düsseldorf|mannheim|hannover|nuremberg|nürnberg|leipzig|dresden|essen|"
+                r"dortmund|bremen|karlsruhe|augsburg|regensburg|bad homburg|"
+                r"friedrichshafen|ratingen|ladenburg)\b",
+                loc_l,
             )
         )
-    return not loc_l or flt_l in loc_l
+    return flt_l in loc_l
 
 
 def scrape_workday_cxs(
@@ -59,7 +70,7 @@ def scrape_workday_cxs(
     keywords: list[str] | None = None,
     limit: int = 20,
 ) -> list[dict]:
-    """Query Workday's CXS JSON search endpoint with HTTP 429 rate-limit backoff."""
+    """Query Workday's CXS JSON search endpoint with location fallback and HTTP 429 backoff."""
     info = parse_workday_cxs_endpoint(portal_domain, search_url)
     if not info:
         return []
@@ -74,29 +85,29 @@ def scrape_workday_cxs(
         ),
     }
 
-    search_text = " ".join((keywords or [])[:3]).strip()
-    if not search_text and location_filter:
-        search_text = ""
+    search_terms = [t.strip() for t in (keywords or []) if t and t.strip()]
+    search_text = f"{search_terms[0]} {location_filter}".strip() if (search_terms and location_filter) else (location_filter or " ".join(search_terms[:2])).strip()
 
-    payload = {
-        "appliedFacets": {},
-        "limit": min(limit, 20),
-        "offset": 0,
-        "searchText": search_text,
-    }
-
-    data = None
-    with httpx.Client(timeout=18.0, follow_redirects=True) as client:
+    def _query_cxs(client: httpx.Client, q_text: str) -> dict:
+        payload = {"appliedFacets": {}, "limit": min(limit, 20), "offset": 0, "searchText": q_text}
         for attempt in range(2):
             resp = client.post(cxs_url, json=payload, headers=headers)
             if resp.status_code == 429 and attempt == 0:
                 time.sleep(3.5)
                 continue
             resp.raise_for_status()
-            data = resp.json()
-            break
+            return resp.json()
+        return {}
 
+    with httpx.Client(timeout=18.0, follow_redirects=True) as client:
+        data = _query_cxs(client, search_text)
         postings = (data or {}).get("jobPostings") or []
+        if not postings and location_filter and search_text != location_filter:
+            data = _query_cxs(client, location_filter)
+            postings = (data or {}).get("jobPostings") or []
+        if not postings and location_filter:
+            data = _query_cxs(client, "")
+            postings = (data or {}).get("jobPostings") or []
         results = []
         for item in postings:
             title = (item.get("title") or "").strip()
