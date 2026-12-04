@@ -120,12 +120,11 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
         if em_inp.count() > 0 and em_inp.is_visible():
             human_type(page, em_inp, portal_email, allow_typo=False)
         human_type(page, pw_inp, portal_password, allow_typo=False)
-        sub_btn = root.locator(
-            "[data-automation-id='click_filter'][aria-label='Sign In']:visible, "
-            "[data-automation-id='noCaptchaWrapper'] [data-automation-id='click_filter']:visible, "
-            "[data-automation-id='signInSubmitButton']:visible, "
-            "button[type='submit']:visible"
-        ).last
+        sub_btn = root.locator("[data-automation-id='click_filter'][aria-label='Sign In']:visible").last
+        if sub_btn.count() == 0:
+            sub_btn = root.locator("[data-automation-id='noCaptchaWrapper'] [data-automation-id='click_filter']:visible").last
+        if sub_btn.count() == 0:
+            sub_btn = root.locator("[data-automation-id='signInSubmitButton']:visible, button[type='submit']:visible").last
         if sub_btn.count() > 0:
             try:
                 sub_btn.scroll_into_view_if_needed(timeout=4000)
