@@ -166,6 +166,7 @@ def wait_for_workday_ready(page: Page, timeout_ms: int = 25000) -> None:
         "[data-automation-id='signInLink'], "
         "[data-automation-id='file-upload-input-ref'], "
         "[data-automation-id='formField'], "
+        "[data-automation-id='pageFooterNextButton'], "
         "[data-automation-id='bottom-navigation-next-button'], "
         "[data-automation-id='errorMessage']"
     )

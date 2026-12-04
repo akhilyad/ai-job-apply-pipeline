@@ -151,6 +151,15 @@ def _authenticate_workday(page, portal_email: str, portal_password: str, db, app
         _log_step(db, app_row, "Authenticated into Workday portal")
 
 
+NEXT_BTN_SELECTOR = (
+    "button[data-automation-id='pageFooterNextButton'], "
+    "button[data-automation-id='bottom-navigation-next-button'], "
+    "button:has-text('Save and Continue'):visible, "
+    "button:has-text('Continue'):visible, "
+    "button:has-text('Submit'):visible"
+)
+
+
 def _wait_and_upload_workday_file(page, file_path: Path) -> bool:
     inp = page.locator("input[data-automation-id='file-upload-input-ref'], input[type='file']").first
     try:
@@ -166,7 +175,7 @@ def _wait_and_upload_workday_file(page, file_path: Path) -> bool:
             page.get_by_text(file_path.name).count() > 0
             or page.get_by_text(re.compile(r"Successfully Uploaded", re.I)).count() > 0
         )
-        next_btn = page.locator("button[data-automation-id='bottom-navigation-next-button']").first
+        next_btn = page.locator(NEXT_BTN_SELECTOR).first
         next_ready = next_btn.count() == 0 or (
             next_btn.is_enabled() and next_btn.get_attribute("aria-disabled") != "true"
         )
@@ -338,7 +347,7 @@ def execute_application_run(application_id: str, tenant_id: str) -> None:
                         if txt.count() > 0 and txt.is_visible() and not (txt.input_value() or "").strip():
                             human_type(page, txt, ans, allow_typo=True)
 
-                    next_btn = page.locator("button[data-automation-id='bottom-navigation-next-button']").first
+                    next_btn = page.locator(NEXT_BTN_SELECTOR).first
                     if next_btn.count() == 0:
                         body_low = (page.locator("body").inner_text(timeout=3000) or "").lower()
                         if any(k in body_low for k in ("thank you", "application submitted", "you have applied")):
